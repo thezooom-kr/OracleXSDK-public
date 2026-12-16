@@ -1,7 +1,7 @@
 import Foundation
 
 enum SdkConstants {
-    static let sdkVersion = "1.6.10"
+    static let sdkVersion = "1.6.11"
     static let platform = "IOS"
     static let bridgeName = "OracleXBridge"
     static let logTag = "OracleXSDK"
@@ -10,10 +10,14 @@ enum SdkConstants {
     static let baseURLStaging    = "https://webview.oraclink.dev"
     static let baseURLProduction = "https://webview.oraclink.com"
 
+    // media-api (Headless 연동: 캠페인 조회·참여) — direct 환경은 미지원
+    static let mediaApiURLStaging    = "https://media-api.oraclink.dev"
+    static let mediaApiURLProduction = "https://media-api.oraclink.com"
+
     // 에러 리포트 EP (환경별)
     static let errorReportURLDirect     = "https://badongsch2.cafe24.com/thezooom/error-report.php"
-    static let errorReportURLStaging    = "https://media-api.oraclink.dev/error-report"
-    static let errorReportURLProduction = "https://media-api.oraclink.com/error-report"
+    static let errorReportURLStaging    = "\(mediaApiURLStaging)/error-report"
+    static let errorReportURLProduction = "\(mediaApiURLProduction)/error-report"
 
     static let maxUserIdLength = 128
 }

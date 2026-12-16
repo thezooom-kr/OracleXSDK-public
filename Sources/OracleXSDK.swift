@@ -64,6 +64,26 @@ public final class OracleXSDK {
         manager.openOracleX(campaignId: campaignId)
     }
 
+    /// 캠페인 목록 조회 (Headless 연동). completion은 메인 스레드에서 한 번 호출된다.
+    /// 조회만으로는 참여·방문이 기록되지 않는다.
+    public func getCampaigns(
+        query: OracleXCampaignQuery = OracleXCampaignQuery(),
+        completion: @escaping (Result<OracleXCampaignList, OracleXError>) -> Void
+    ) {
+        HeadlessApi.shared.getCampaigns(query: query, completion: completion)
+    }
+
+    /// 캠페인 참여 후 랜딩 URL 반환 (Headless 연동). completion은 메인 스레드에서 한 번 호출된다.
+    /// 호출 시 참여가 기록되므로 유저가 캠페인을 눌렀을 때만 호출하고, 받은 URL은 매체 앱이 연다.
+    /// completion은 응답이 올 때까지 SDK가 들고 있으므로 화면 객체는 [weak self]로 잡는다.
+    /// 미동의 유저는 6002(privacyConsentRequired) — 동의를 받은 뒤 reset() → initialize(privacyConsentAgreed: true)로 다시 호출한다.
+    public func joinCampaign(
+        campaignId: Int,
+        completion: @escaping (Result<String, OracleXError>) -> Void
+    ) {
+        HeadlessApi.shared.joinCampaign(campaignId: campaignId, completion: completion)
+    }
+
     public func setErrorListener(_ listener: @escaping (OracleXError) -> Void) {
         manager.setErrorListener(listener)
     }

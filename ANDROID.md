@@ -1,6 +1,6 @@
 # OracleX SDK — Android 연동 가이드
 
-**SDK 버전: v1.6.10** | 최소 지원: API 21 (Android 5.0)
+**SDK 버전: v1.6.11** | 최소 지원: API 21 (Android 5.0)
 
 ---
 
@@ -75,6 +75,11 @@ OracleXSDK.setErrorListener { error ->
 | 1003 | SDK 미초기화 | init() 먼저 호출 |
 | 2001 | WebView 로드 실패 | 재시도 안내 |
 | 3001 | 네트워크 없음 | 네트워크 확인 안내 |
+| 3002 | 네트워크 시간 초과 | 재시도 안내 |
+| 6001 | 캠페인 조회 또는 참여 요청 실패 | `error.message` 확인 후 일시적 오류에 한해 재시도 안내 |
+| 6002 | 개인정보 수집 동의 필요 | 동의를 받은 뒤 `reset()` → 동의 값 `true`로 초기화 → 다시 참여 요청 |
+| 6003 | `reset()`으로 취소된 요청 | 무시 |
+| 6004 | 지원하지 않는 서버 환경 (DIRECT) | STAGING 또는 PRODUCTION 사용 |
 
 ---
 
@@ -109,6 +114,117 @@ class MainActivity : AppCompatActivity() {
 
 ---
 
-## 6. ProGuard
+## 6. Headless 연동 (캠페인 목록 조회 · 참여)
+
+Headless 연동은 SDK에서 화면 없이 기능만 가져와, 매체 앱의 자체 UI와 흐름에 직접 붙이는 방식입니다.
+SDK가 캠페인 목록 조회와 참여 처리를 맡고, 화면은 매체 앱이 구성합니다.
+
+> **연동 전 필수 사항**: Headless 연동을 시작하기 전에 담당자에게 사용을 요청합니다. 담당자가 해당 채널의 캠페인 목록에서 `INSTALL` 캠페인을 제외하도록 설정합니다. 요청 없이 사용하면 목록에 `INSTALL` 캠페인이 포함될 수 있습니다.
+
+```
+init() → getCampaigns() → 사용자가 캠페인 선택 → joinCampaign() → 받은 URL 열기
+```
+
+### 초기화
+
+```kotlin
+OracleXSDK.init(
+    context = this,
+    config = OracleXConfig(
+        channelUuid = "발급받은_채널_UUID",
+        channelUserId = "사용자_고유_ID",
+        privacyConsentAgreed = true // 매체 앱에서 개인정보 수집 동의를 받은 사용자만 true
+    )
+)
+```
+
+개인정보 수집 동의는 매체 앱에서 받습니다. 동의 여부에 따라 `privacyConsentAgreed`를 설정합니다.
+
+| 값 | 동작 |
+|------|------|
+| `true` | 서버에 사용자의 동의를 기록합니다. |
+| `false` (기본값) | 기존 동의 기록을 유지합니다. |
+
+서버에 동의 기록이 없으면 캠페인 참여 시 에러 6002가 발생합니다. 초기화 후 동의를 받거나 로그인 사용자가 변경되면 `reset()` 후 다시 초기화합니다.
+
+### 캠페인 목록 조회
+
+```kotlin
+import com.oraclex.sdk.model.OracleXCampaignQuery
+
+OracleXSDK.getCampaigns(
+    query = OracleXCampaignQuery(sortBy = "RECENT", limit = 20),
+    onSuccess = { list ->
+        // list.campaigns 를 매체 앱 화면에 표시
+        // 다음 페이지: OracleXCampaignQuery(sortBy = "RECENT", limit = 20, cursor = list.nextCursor)
+    },
+    onError = { error -> Log.e("OracleX", "[${error.code}] ${error.message}") }
+)
+```
+
+### 조회 조건
+
+`OracleXCampaignQuery`의 모든 항목은 선택 사항입니다.
+
+| 이름 | 타입 | 설명 |
+|------|------|------|
+| `type` | String | 캠페인 타입 필터. `ALL`(기본) 또는 캠페인 타입 값 |
+| `sortBy` | String | `RECOMMENDED`(추천순, 기본) / `RECENT`(최신순) / `PRICE_DESC`(리워드 높은 순) / `PRICE_ASC`(리워드 낮은 순) |
+| `limit` | Int | 한 번에 받을 개수, 1~100 (기본 100) |
+| `cursor` | String | 다음 페이지 조회 시 이전 응답의 `nextCursor` |
+| `imageWidth`, `imageHeight` | Int | 요청 이미지 크기(px). 두 값을 함께 지정하며 각각 1 이상 |
+
+캠페인 타입 값: `PURCHASE`, `ACTION`, `ENGAGEMENT`, `CLICK`, `SNS`, `QUIZ`, `MULTI_REWARD`, `INSURANCE`, `LIFESTYLE`, `COUPON`.
+
+### 응답
+
+| 필드 | 설명 |
+|------|------|
+| `totalCount` | 조건에 맞는 전체 캠페인 수 |
+| `totalReward` | 조건에 맞는 전체 캠페인의 리워드 합계 |
+| `nextCursor` | 다음 페이지 커서. 없으면 마지막 페이지 |
+| `campaigns[].id` | 캠페인 ID — 참여 요청에 사용 |
+| `campaigns[].title` | 캠페인 제목 |
+| `campaigns[].imageUrl`, `imageWidth`, `imageHeight` | 캠페인 이미지 |
+| `campaigns[].rewardAmount` | 리워드 금액 (채널 리워드 단위) |
+| `campaigns[].rewardPrefix` | 리워드 표시 방식 (아래 표 참고) |
+| `campaigns[].type` | 캠페인 타입 |
+| `campaigns[].targetPlatform` | `ANDROID` / `IOS` / `ALL` |
+| `campaigns[].exposeType` | 노출 구분 목록 (`ZOOOMPIC`, `COUPONPIC`). 없으면 빈 목록 |
+| `campaigns[].status` | `NOT_STARTED`(미참여) / `IN_PROGRESS`(참여 중) |
+| `campaigns[].additionalRewards` | 추가 리워드 목록 (`name`, `unit`, `amount`, `imageUrl`). 없으면 빈 목록 |
+
+| `rewardPrefix` 값 | 표시 방식 |
+|------|------|
+| `NONE` | 리워드 금액 그대로 표시 |
+| `MAXIMUM` | "최대 N"으로 표시 |
+| `VARIABLE_SURVEY` | 설문마다 금액이 다르므로 안내 문구 표시 |
+
+- `nextCursor`가 없으면 마지막 페이지입니다. `campaigns`가 비어 있어도 `nextCursor`가 있으면 다음 페이지를 조회할 수 있습니다.
+- 이미지 크기를 지정하면 해당 크기의 이미지가 없는 캠페인은 목록에서 제외됩니다. 이 경우 `totalCount`와 `totalReward`가 실제 조회한 목록과 다를 수 있습니다.
+
+### 캠페인 참여 (랜딩 URL 받기)
+
+`joinCampaign()`은 사용자가 캠페인을 선택했을 때만 호출합니다. 호출 즉시 참여가 기록되므로 목록을 표시할 때 미리 호출하지 않습니다.
+
+```kotlin
+OracleXSDK.joinCampaign(
+    campaignId = campaign.id,
+    onSuccess = { landingUrl ->
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(landingUrl)))
+    },
+    onError = { error ->
+        if (error.code == 6002) {
+            // 개인정보 수집 동의 화면 표시 → 동의 후 reset() → init(privacyConsentAgreed = true)
+        }
+    }
+)
+```
+
+콜백은 메인 스레드에서 한 번 호출됩니다. SDK는 응답을 받을 때까지 콜백을 보관하므로, 콜백에서 `Activity`를 장시간 참조하지 않도록 합니다.
+
+---
+
+## 7. ProGuard
 
 SDK의 `consumer-rules.pro`가 자동 적용됩니다. **별도 설정 불필요**.

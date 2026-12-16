@@ -1,6 +1,6 @@
 import Foundation
 
-public struct OracleXError {
+public struct OracleXError: Error {
     public let code: Int
     public let message: String
     public let detail: String?

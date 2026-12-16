@@ -25,6 +25,7 @@ class OracleXManager {
 
     func reset() {
         closeOracleX()
+        HeadlessApi.shared.reset()
         listenerQueue.sync { self.errorListener = nil }
         config = nil
         pendingCampaignId = nil

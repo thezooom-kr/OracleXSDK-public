@@ -13,6 +13,10 @@ enum ErrorCode: Int {
     case bridgeNotAvailable = 4001
     case bridgeMessageParseError = 4002
     case webError = 5001
+    case apiRequestFailed = 6001
+    case privacyConsentRequired = 6002
+    case requestCancelled = 6003
+    case unsupportedEnv = 6004
 
     var defaultMessage: String {
         switch self {
@@ -28,6 +32,10 @@ enum ErrorCode: Int {
         case .bridgeNotAvailable: return "Bridge 연결에 실패했습니다."
         case .bridgeMessageParseError: return "Bridge 메시지 처리 중 오류가 발생했습니다."
         case .webError: return "웹 오류가 발생했습니다."
+        case .apiRequestFailed: return "요청을 처리하지 못했습니다."
+        case .privacyConsentRequired: return "개인정보 수집 동의 후 참여할 수 있습니다."
+        case .requestCancelled: return "SDK가 재설정되어 요청이 취소되었습니다."
+        case .unsupportedEnv: return "DIRECT 환경에서는 지원하지 않는 기능입니다."
         }
     }
 
