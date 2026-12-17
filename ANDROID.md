@@ -1,6 +1,6 @@
 # OracleX SDK — Android 연동 가이드
 
-**SDK 버전: v1.6.11** | 최소 지원: API 21 (Android 5.0)
+**SDK 버전: v1.6.12** | 최소 지원: API 21 (Android 5.0)
 
 ---
 
@@ -114,15 +114,15 @@ class MainActivity : AppCompatActivity() {
 
 ---
 
-## 6. Headless 연동 (캠페인 목록 조회 · 참여)
+## 6. Headless 연동 (캠페인 목록 · 상세 조회 · 참여)
 
 Headless 연동은 SDK에서 화면 없이 기능만 가져와, 매체 앱의 자체 UI와 흐름에 직접 붙이는 방식입니다.
-SDK가 캠페인 목록 조회와 참여 처리를 맡고, 화면은 매체 앱이 구성합니다.
+SDK가 캠페인 목록·상세 조회와 참여 처리를 맡고, 화면은 매체 앱이 구성합니다.
 
 > **연동 전 필수 사항**: Headless 연동을 시작하기 전에 담당자에게 사용을 요청합니다. 담당자가 해당 채널의 캠페인 목록에서 `INSTALL` 캠페인을 제외하도록 설정합니다. 요청 없이 사용하면 목록에 `INSTALL` 캠페인이 포함될 수 있습니다.
 
 ```
-init() → getCampaigns() → 사용자가 캠페인 선택 → joinCampaign() → 받은 URL 열기
+init() → getCampaigns() → 사용자가 캠페인 선택 → (getCampaignDetail()) → joinCampaign() → 받은 URL 열기
 ```
 
 ### 초기화
@@ -202,6 +202,51 @@ OracleXSDK.getCampaigns(
 
 - `nextCursor`가 없으면 마지막 페이지입니다. `campaigns`가 비어 있어도 `nextCursor`가 있으면 다음 페이지를 조회할 수 있습니다.
 - 이미지 크기를 지정하면 해당 크기의 이미지가 없는 캠페인은 목록에서 제외됩니다. 이 경우 `totalCount`와 `totalReward`가 실제 조회한 목록과 다를 수 있습니다.
+
+### 캠페인 상세 조회
+
+`getCampaignDetail()`은 캠페인의 설명·참여 방법·주의사항과, 멀티리워드 캠페인의 단계별 리워드 및 사용자의 참여 상태를 조회합니다. SDK v1.6.12 이상에서 지원합니다.
+
+```kotlin
+OracleXSDK.getCampaignDetail(
+    campaignId = campaign.id,
+    onSuccess = { detail ->
+        // detail.description, detail.actionDescription, detail.caution
+        // detail.stages — 단계별 name, rewardAmount, participationStatus
+    },
+    onError = { error -> /* error.code, error.message */ }
+)
+```
+
+| 필드 | 설명 |
+|------|------|
+| `id`, `title` | 캠페인 ID, 제목 |
+| `description` | 상세 설명. 없으면 `null` |
+| `actionDescription` | 참여 방법. 없으면 `null` |
+| `caution` | 주의사항. 없으면 `null` |
+| `imageUrl`, `imageWidth`, `imageHeight` | 캠페인 이미지 |
+| `rewardAmount` | 리워드 금액 (채널 리워드 단위). 멀티리워드 캠페인은 단계 합계 |
+| `rewardPrefix` | 리워드 표시 방식 (목록 응답과 동일) |
+| `type`, `targetPlatform` | 캠페인 타입, 대상 플랫폼 |
+| `status` | 사용자의 캠페인 참여 상태 (아래 표 참고) |
+| `stages[].name` | 멀티리워드 단계 이름. 멀티리워드 캠페인이 아니면 `stages`는 빈 목록 |
+| `stages[].rewardAmount` | 해당 단계를 완료하면 받는 리워드 금액 |
+| `stages[].participationStatus` | 사용자의 단계 참여 상태 (아래 표 참고) |
+| `additionalRewards` | 추가 리워드 목록 (`name`, `unit`, `amount`, `imageUrl`). 없으면 빈 목록 |
+
+| 참여 상태 값 | 의미 |
+|------|------|
+| `NOT_STARTED` | 미참여 |
+| `IN_PROGRESS` | 참여 중 |
+| `REWARD_PENDING` | 리워드 지급 대기 |
+| `COMPLETED` | 완료 |
+| `CANCELED` | 취소 |
+| `UNAVAILABLE` | 참여 불가 |
+
+- 상세 조회만으로는 참여가 기록되지 않습니다.
+- 멀티리워드 캠페인에 참여하면 모든 단계가 한 번에 `IN_PROGRESS`로 등록됩니다. 단계의 `IN_PROGRESS`는 사용자가 그 단계를 수행하고 있다는 뜻이 아니라, 참여 후 아직 완료되지 않은 단계라는 뜻입니다. 단계를 완료하면 해당 단계만 `COMPLETED`로 바뀌고, 모든 단계가 완료되면 캠페인의 `status`가 `COMPLETED`로 바뀝니다.
+- `rewardAmount`와 `stages[].rewardAmount`는 조회 시점의 리워드 정책으로 계산한 금액입니다. 사용자가 이미 참여한 캠페인이라면 참여 당시의 금액이나 실제 지급된 금액과 다를 수 있습니다.
+- `additionalRewards`는 구매형·쿠폰형 캠페인에 추가 리워드가 설정된 경우에만 값이 있습니다.
 
 ### 캠페인 참여 (랜딩 URL 받기)
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Headless 연동 — 캠페인 목록 조회와 참여(랜딩 URL 발급)를 media-api에 직접 호출한다
+/// Headless 연동 — 캠페인 목록·상세 조회와 참여(랜딩 URL 발급)를 media-api에 직접 호출한다
 final class HeadlessApi {
 
     static let shared = HeadlessApi()
@@ -11,9 +11,10 @@ final class HeadlessApi {
 
     private let listQueue = DispatchQueue(label: "com.oraclex.sdk.headless.list")
 
-    // ponytail: 참여는 직렬 큐 하나로 차례대로 처리 — 토큰 발급이 겹치지 않는다.
-    // 동시 참여 처리량이 필요해지면 발급만 공유하고 참여는 병렬로 바꾼다.
     private let joinQueue = DispatchQueue(label: "com.oraclex.sdk.headless.join")
+
+    /// 토큰 발급은 한 번에 하나만 (목록 큐의 상세 조회와 참여 큐가 같이 쓴다)
+    private let tokenLock = NSLock()
 
     private let stateLock = NSLock()
     /// reset()마다 증가 — 그 전에 시작한 요청은 토큰을 저장하지 않고 취소 오류로 끝난다
@@ -99,14 +100,29 @@ final class HeadlessApi {
         }
     }
 
+    /// 캠페인 상세(설명·참여 방법·주의사항·멀티리워드 단계와 유저의 단계별 상태)를 조회한다.
+    /// 유저 토큰이 필요해 첫 호출 때 유저가 등록된다. 참여는 기록되지 않는다.
+    func getCampaignDetail(
+        campaignId: Int,
+        completion: @escaping (Result<OracleXCampaignDetail, OracleXError>) -> Void
+    ) {
+        guard let (cfg, baseURL, gen) = prepare(completion) else { return }
+
+        listQueue.async {
+            let result = self.attempt { () throws -> OracleXCampaignDetail in
+                let res = try self.authorized(cfg, baseURL, gen) { token in
+                    try self.request("GET", "\(baseURL)/campaigns/\(campaignId)", token: token)
+                }
+                return try JSONDecoder().decode(OracleXCampaignDetail.self, from: self.checked(res).data)
+            }
+            self.deliver(gen, result, completion)
+        }
+    }
+
     private func join(_ cfg: OracleXConfig, _ baseURL: String, _ gen: Int, _ campaignId: Int) throws -> String {
         let joinURL = "\(baseURL)/campaigns/\(campaignId)/join"
-        let token = try currentToken(gen) ?? issueToken(cfg, baseURL, gen)
-        var res = try request("POST", joinURL, token: token, body: [:])
-        if res.status == 401 {
-            // 토큰 만료 등 — 재발급 후 한 번만 다시 시도한다
-            locked { if accessToken == token { accessToken = nil } }
-            res = try request("POST", joinURL, token: try issueToken(cfg, baseURL, gen), body: [:])
+        let res = try authorized(cfg, baseURL, gen) { token in
+            try self.request("POST", joinURL, token: token, body: [:])
         }
         guard let landingUrl = try checked(res).json["landingUrl"] as? String else {
             throw ErrorCode.apiRequestFailed.toOracleXError(detail: "landingUrl missing")
@@ -114,11 +130,30 @@ final class HeadlessApi {
         return landingUrl
     }
 
-    private func currentToken(_ gen: Int) throws -> String? {
-        try locked {
+    /// 유저 토큰으로 요청한다. 401(토큰 만료 등)이면 재발급 후 한 번만 다시 시도한다
+    private func authorized(
+        _ cfg: OracleXConfig,
+        _ baseURL: String,
+        _ gen: Int,
+        _ call: (String) throws -> Response
+    ) throws -> Response {
+        let token = try self.token(cfg, baseURL, gen)
+        let res = try call(token)
+        if res.status != 401 { return res }
+        return try call(try self.token(cfg, baseURL, gen, rejected: token))
+    }
+
+    /// 저장된 토큰을 돌려주고, 없으면 발급한다. rejected(401을 받은 토큰)가 아직 저장돼 있으면 버리고 새로 발급한다.
+    /// 발급을 기다린 호출은 앞선 호출이 받은 토큰을 그대로 쓴다.
+    private func token(_ cfg: OracleXConfig, _ baseURL: String, _ gen: Int, rejected: String? = nil) throws -> String {
+        tokenLock.lock()
+        defer { tokenLock.unlock() }
+        let saved: String? = try locked {
             if gen != generation { throw ErrorCode.requestCancelled.toOracleXError() }
+            if accessToken == rejected { accessToken = nil }
             return accessToken
         }
+        return try saved ?? issueToken(cfg, baseURL, gen)
     }
 
     private func issueToken(_ cfg: OracleXConfig, _ baseURL: String, _ gen: Int) throws -> String {

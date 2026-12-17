@@ -73,6 +73,16 @@ public final class OracleXSDK {
         HeadlessApi.shared.getCampaigns(query: query, completion: completion)
     }
 
+    /// 캠페인 상세 조회 (Headless 연동). completion은 메인 스레드에서 한 번 호출된다.
+    /// 설명·참여 방법·주의사항과, 멀티리워드 캠페인의 단계별 금액·유저 참여 상태를 돌려준다.
+    /// 조회만으로는 참여가 기록되지 않으며, 개인정보 수집 미동의 유저도 조회할 수 있다.
+    public func getCampaignDetail(
+        campaignId: Int,
+        completion: @escaping (Result<OracleXCampaignDetail, OracleXError>) -> Void
+    ) {
+        HeadlessApi.shared.getCampaignDetail(campaignId: campaignId, completion: completion)
+    }
+
     /// 캠페인 참여 후 랜딩 URL 반환 (Headless 연동). completion은 메인 스레드에서 한 번 호출된다.
     /// 호출 시 참여가 기록되므로 유저가 캠페인을 눌렀을 때만 호출하고, 받은 URL은 매체 앱이 연다.
     /// completion은 응답이 올 때까지 SDK가 들고 있으므로 화면 객체는 [weak self]로 잡는다.
